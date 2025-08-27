@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Audio Visualizer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: #000;
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        #canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            display: none;
+        }
+
+        .container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 2;
+            transition: opacity 0.5s ease-out;
+        }
+
+        .text-container {
+            margin-bottom: 40px;
+            height: 30px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            width: 100%;
+        }
+
+        .dynamic-text {
+            color: white;
+            font-weight: bold;
+            font-size: 24px;
+            opacity: 0;
+            transition: opacity 1s ease-in-out;
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%);
+            white-space: nowrap;
+            text-align: center;
+        }
+
+        .dynamic-text.active {
+            opacity: 1;
+        }
+
+        .upload-button {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            background-color: rgba(255, 255, 255, 0.9);
+            border: none;
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 4px 20px rgba(255, 255, 255, 0.3);
+            transition: all 0.3s ease;
+            position: relative;
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+        }
+
+        .upload-button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 6px 25px rgba(255, 255, 255, 0.4);
+        }
+
+        .upload-button:active {
+            transform: scale(0.95);
+        }
+
+        .play-icon {
+            width: 0;
+            height: 0;
+            border-style: solid;
+            border-width: 15px 0 15px 26px;
+            border-color: transparent transparent transparent #000;
+            margin-left: 5px;
+        }
+
+        #file-input {
+            display: none;
+        }
+
+        .fade-out {
+            opacity: 0 !important;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    
+    <div class="container" id="container">
+        <div class="text-container">
+            <div class="dynamic-text active" id="text1">La magia comienza ahora</div>
+            <div class="dynamic-text" id="text2">Recuerda insertar música</div>
+            <div class="dynamic-text" id="text3">Deja el mar fluir</div>
+        </div>
+        
+        <button class="upload-button" id="upload-button">
+            <div class="play-icon"></div>
+        </button>
+        
+        <input type="file" id="file-input" accept="audio/mp3">
+    </div>
+
+    <script>
+        // DOM Elements
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const container = document.getElementById('container');
+        const uploadButton = document.getElementById('upload-button');
+        const fileInput = document.getElementById('file-input');
+        const textElements = [
+            document.getElementById('text1'),
+            document.getElementById('text2'),
+            document.getElementById('text3')
+        ];
+        
+        let currentTextIndex = 0;
+        let audioContext;
+        let analyser;
+        let source;
+        let audio;
+        let animationId;
+        let isPlaying = false;
+        
+        // Set canvas size
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+        
+        // Text rotation
+        function rotateText() {
+            textElements[currentTextIndex].classList.remove('active');
+            currentTextIndex = (currentTextIndex + 1) % textElements.length;
+            textElements[currentTextIndex].classList.add('active');
+        }
+        
+        // Start text rotation
+        setInterval(rotateText, 3000);
+        
+        // File upload handling
+        uploadButton.addEventListener('click', () => {
+            fileInput.click();
+        });
+        
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const fileURL = URL.createObjectURL(file);
+                setupAudio(fileURL);
+            }
+        });
+        
+        // Audio setup
+        function setupAudio(url) {
+            if (audio) {
+                audio.pause();
+                audio = null;
+            }
+            
+            audio = new Audio(url);
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            analyser = audioContext.createAnalyser();
+            analyser.fftSize = 256;
+            
+            source = audioContext.createMediaElementSource(audio);
+            source.connect(analyser);
+            analyser.connect(audioContext.destination);
+            
+            audio.addEventListener('ended', () => {
+                stopVisualization();
+            });
+            
+            playAudio();
+        }
+        
+        // Play audio and start visualization
+        function playAudio() {
+            if (audioContext.state === 'suspended') {
+                audioContext.resume();
+            }
+            
+            audio.play();
+            isPlaying = true;
+            
+            // Hide UI elements
+            container.classList.add('fade-out');
+            
+            // Show canvas and start visualization
+            setTimeout(() => {
+                canvas.style.display = 'block';
+                visualize();
+            }, 500);
+        }
+        
+        // Stop visualization
+        function stopVisualization() {
+            isPlaying = false;
+            cancelAnimationFrame(animationId);
+            
+            // Show UI elements again
+            container.classList.remove('fade-out');
+            canvas.style.display = 'none';
+        }
+        
+        // Visualization function
+        function visualize() {
+            if (!isPlaying) return;
+            
+            animationId = requestAnimationFrame(visualize);
+            
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            analyser.getByteFrequencyData(dataArray);
+            
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            const barWidth = (canvas.width / bufferLength) * 2.5;
+            let x = 0;
+            
+            for (let i = 0; i < bufferLength; i++) {
+                const barHeight = (dataArray[i] / 255) * canvas.height * 0.7;
+                
+                // Create gradient for bars
+                const gradient = ctx.createLinearGradient(0, canvas.height - barHeight, 0, canvas.height);
+                
+                // Alternate between green and white
+                if (i % 2 === 0) {
+                    gradient.addColorStop(0, '#4ade80'); // Light green
+                    gradient.addColorStop(1, '#166534'); // Dark green
+                } else {
+                    gradient.addColorStop(0, '#ffffff'); // White
+                    gradient.addColorStop(1, '#d1d5db'); // Light gray
+                }
+                
+                ctx.fillStyle = gradient;
+                ctx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
+                
+                // Add a reflection effect
+                ctx.globalAlpha = 0.3;
+                ctx.fillRect(x, canvas.height, barWidth, barHeight * 0.2);
+                ctx.globalAlpha = 1;
+                
+                x += barWidth + 1;
+            }
+            
+            // Add a subtle wave effect at the top
+            ctx.beginPath();
+            ctx.moveTo(0, canvas.height * 0.1);
+            
+            for (let i = 0; i < canvas.width; i += 10) {
+                const waveHeight = Math.sin(i * 0.02 + Date.now() * 0.002) * 20;
+                ctx.lineTo(i, canvas.height * 0.1 + waveHeight);
+            }
+            
+            ctx.lineTo(canvas.width, 0);
+            ctx.lineTo(0, 0);
+            ctx.closePath();
+            
+            const waveGradient = ctx.createLinearGradient(0, 0, 0, canvas.height * 0.2);
+            waveGradient.addColorStop(0, 'rgba(74, 222, 128, 0.5)');
+            waveGradient.addColorStop(1, 'rgba(74, 222, 128, 0)');
+            
+            ctx.fillStyle = waveGradient;
+            ctx.fill();
+        }
+    </script>
+</body>
+  </html>
